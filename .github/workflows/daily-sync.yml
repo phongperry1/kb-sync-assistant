@@ -1,0 +1,38 @@
+name: Daily KB Sync
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+jobs:
+  daily-sync:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t kb-sync-assistant:latest .
+
+      - name: Run daily sync job once
+        env:
+          API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.1-flash-lite' }}
+          FILE_SEARCH_STORE_DISPLAY_NAME: ${{ vars.FILE_SEARCH_STORE_DISPLAY_NAME || 'kb-sync-store' }}
+        run: |
+          mkdir -p logs
+          docker run --rm \
+            -e API_KEY="$API_KEY" \
+            -e GEMINI_MODEL="$GEMINI_MODEL" \
+            -e FILE_SEARCH_STORE_DISPLAY_NAME="$FILE_SEARCH_STORE_DISPLAY_NAME" \
+            kb-sync-assistant:latest main.py | tee logs/last_run.log
+
+      - name: Upload last run log artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-sync-log
+          path: logs/last_run.log
+          retention-days: 30
