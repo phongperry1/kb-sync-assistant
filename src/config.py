@@ -21,6 +21,16 @@ class Settings:
     chunk_max_tokens: int
     chunk_overlap_tokens: int
 
+    def __post_init__(self) -> None:
+        if self.min_articles <= 0:
+            raise ValueError("MIN_ARTICLES must be positive")
+        if self.max_articles < self.min_articles:
+            raise ValueError("MAX_ARTICLES must be >= MIN_ARTICLES")
+        if self.chunk_max_tokens <= 0:
+            raise ValueError("CHUNK_MAX_TOKENS must be positive")
+        if self.chunk_overlap_tokens < 0 or self.chunk_overlap_tokens >= self.chunk_max_tokens:
+            raise ValueError("CHUNK_OVERLAP_TOKENS must be in [0, CHUNK_MAX_TOKENS)")
+
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
         load_dotenv(dotenv_path=env_file, override=False)
@@ -32,7 +42,7 @@ class Settings:
 
         return cls(
             api_key=api_key,
-            gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
+            gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip(),
             file_search_store_name=os.getenv("FILE_SEARCH_STORE_NAME", "").strip(),
             file_search_store_display_name=os.getenv(
                 "FILE_SEARCH_STORE_DISPLAY_NAME", "kb-sync-store"
