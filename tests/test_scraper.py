@@ -1,9 +1,12 @@
+"""Unit test cho bộ chuẩn hóa HTML sang Markdown và hàm tạo slug Zendesk."""
+
 from __future__ import annotations
 
 from src.scraper import extract_slug, format_article_markdown, html_to_clean_markdown
 
 
 def test_html_to_clean_markdown_preserves_headings_links_and_code_blocks() -> None:
+    """Kiểm tra giữ nguyên heading, link tương đối, code block và loại bỏ thẻ nhiễu."""
     html = """
     <nav class="navbar">Navigation should be removed</nav>
     <div class="advertisement">Buy now!</div>
@@ -27,6 +30,7 @@ def test_html_to_clean_markdown_preserves_headings_links_and_code_blocks() -> No
 
 
 def test_extract_slug_handles_zendesk_urls_and_collisions() -> None:
+    """Kiểm tra tách bỏ ID số khỏi URL Zendesk và xử lý trùng lặp slug."""
     used: set[str] = set()
     first = extract_slug(
         {"id": 101, "title": "YouTube App", "html_url": "https://support.optisigns.com/hc/en-us/articles/4401-How-to-add-YouTube"},
@@ -42,6 +46,7 @@ def test_extract_slug_handles_zendesk_urls_and_collisions() -> None:
 
 
 def test_format_article_markdown_includes_article_url_header() -> None:
+    """Kiểm tra file Markdown xuất ra có gắn header Article URL để trích dẫn."""
     doc = format_article_markdown(
         {
             "id": 99,

@@ -1,3 +1,5 @@
+"""Quản lý Gemini File Search Store, upload qua Python API và đồng bộ delta."""
+
 from __future__ import annotations
 
 import json
@@ -16,6 +18,7 @@ from src.chunker import count_chunks
 from src.config import Settings
 from src.scraper import ScrapedArticle, compute_content_hash
 
+# System prompt nguyên văn theo yêu cầu đề bài
 SYSTEM_PROMPT = (
     "You are OptiBot, the customer-support bot for OptiSigns.com.\n"
     "• Tone: helpful, factual, concise.\n"
@@ -27,7 +30,9 @@ SYSTEM_PROMPT = (
 POLL_INTERVAL_SECONDS = 2.0
 OPERATION_TIMEOUT_SECONDS = 180.0
 DEFAULT_MAX_WORKERS = 4
+# Các mã trạng thái HTTP tạm thời có thể thử lại bằng exponential backoff
 TRANSIENT_STATUS_CODES = {429, 500, 502, 503, 504}
+# Tiền tố header metadata gắn ở đầu mỗi file Markdown đã scrape
 HEADER_PREFIXES = {
     "Article URL:": "article_url",
     "Article ID:": "article_id",
@@ -39,6 +44,7 @@ T = TypeVar("T")
 
 @dataclass(frozen=True)
 class RemoteDocument:
+    """Metadata của một tài liệu đang lưu trên Gemini File Search Store."""
 
     name: str
     display_name: str
@@ -50,6 +56,7 @@ class RemoteDocument:
 
 @dataclass(frozen=True)
 class DeltaPlan:
+    """Kết quả phân loại thay đổi của bài viết so với store từ xa."""
 
     added: list[ScrapedArticle]
     updated: list[tuple[ScrapedArticle, list[RemoteDocument]]]
@@ -58,6 +65,7 @@ class DeltaPlan:
 
 @dataclass(frozen=True)
 class SyncSummary:
+    """Tổng hợp số lượng sau một lần chạy đồng bộ."""
 
     store_name: str
     total_articles: int
@@ -69,6 +77,7 @@ class SyncSummary:
 
 
 def create_client(api_key: str) -> genai.Client:
+    """Khởi tạo Google GenAI client đã xác thực bằng API key."""
     if not api_key:
         raise ValueError("Missing API key. Set GEMINI_API_KEY or API_KEY in environment.")
     return genai.Client(api_key=api_key)
@@ -79,6 +88,7 @@ def _with_retry(
     max_attempts: int = 3,
     base_delay_seconds: float = 2.0,
 ) -> T:
+    """Thử lại các lỗi tạm thời từ Gemini API (429/5xx) theo cơ chế exponential backoff."""
     for attempt in range(1, max_attempts + 1):
         try:
             return operation()
@@ -96,6 +106,7 @@ def get_or_create_store(
     display_name: str = "kb-sync-store",
     create_if_missing: bool = True,
 ) -> types.FileSearchStore:
+    """Lấy File Search Store theo resource name hoặc display name, tùy chọn tạo mới nếu chưa có."""
     if store_name:
         return client.file_search_stores.get(name=store_name)
 
@@ -111,6 +122,7 @@ def get_or_create_store(
 
 
 def _extract_metadata_map(doc: types.Document) -> dict[str, str]:
+    """Chuyển danh sách custom_metadata của Gemini Document thành dict key->value."""
     result: dict[str, str] = {}
     for item in doc.custom_metadata or []:
         if not item.key:
@@ -126,6 +138,7 @@ def list_remote_documents(
     client: genai.Client,
     store_name: str,
 ) -> dict[str, list[RemoteDocument]]:
+    """Liệt kê toàn bộ tài liệu trong File Search Store, gom nhóm theo `article_id`."""
     grouped: dict[str, list[RemoteDocument]] = {}
     for doc in client.file_search_stores.documents.list(parent=store_name):
         meta = _extract_metadata_map(doc)
@@ -146,6 +159,7 @@ def compute_delta(
     articles: list[ScrapedArticle],
     remote_docs: dict[str, list[RemoteDocument]],
 ) -> DeltaPlan:
+    """Phân loại bài viết thành added, updated hoặc skipped dựa trên hash và `updated_at`."""
     added: list[ScrapedArticle] = []
     updated: list[tuple[ScrapedArticle, list[RemoteDocument]]] = []
     skipped: list[ScrapedArticle] = []
@@ -156,6 +170,7 @@ def compute_delta(
             added.append(article)
             continue
 
+        # Xem các bản ghi bị trùng trên remote (len > 1) là updated để tự dọn bản cũ
         latest = existing_list[0]
         is_unchanged = (
             len(existing_list) == 1
@@ -174,6 +189,7 @@ def _wait_for_operation(
     client: genai.Client,
     operation: types.UploadToFileSearchStoreOperation,
 ) -> types.UploadToFileSearchStoreOperation:
+    """Theo dõi (poll) tác vụ upload/index chạy bất đồng bộ của Gemini cho tới khi hoàn tất."""
     deadline = time.monotonic() + OPERATION_TIMEOUT_SECONDS
     current = operation
 
@@ -195,6 +211,7 @@ def upload_article(
     chunk_max_tokens: int = 500,
     chunk_overlap_tokens: int = 50,
 ) -> int:
+    """Upload một bài Markdown lên store qua API và trả về số lượng chunk đã embed."""
     if not article.file_path or not article.file_path.exists():
         raise FileNotFoundError(f"Missing Markdown file for article {article.article_id}")
 
@@ -234,6 +251,7 @@ def delete_remote_documents(
     client: genai.Client,
     docs: list[RemoteDocument],
 ) -> None:
+    """Xóa các phiên bản tài liệu cũ đã bị thay thế khỏi File Search Store."""
     for doc in docs:
         if not doc.name:
             continue
@@ -245,6 +263,7 @@ def delete_remote_documents(
                 )
             )
         except Exception as exc:
+            # Bản mới đã được index xong; nếu xóa bản cũ lỗi thì lần sync sau sẽ tự dọn
             print(f"Warning: failed to delete superseded doc {doc.name}: {exc}", file=sys.stderr)
 
 
@@ -253,6 +272,7 @@ def _save_state_snapshot(
     store_name: str,
     articles: list[ScrapedArticle],
 ) -> None:
+    """Lưu bản chụp JSON cục bộ danh sách bài đã đồng bộ để tiện kiểm tra/debug."""
     payload = {
         "store_name": store_name,
         "articles": {
@@ -274,6 +294,11 @@ def sync_articles_to_store(
     client: genai.Client | None = None,
     max_workers: int = DEFAULT_MAX_WORKERS,
 ) -> SyncSummary:
+    """Đồng bộ delta các bài viết Markdown lên Gemini File Search Store.
+
+    Lấy `custom_metadata` từ xa làm nguồn dữ liệu gốc để các container không trạng thái
+    (Docker/CI cron job) vẫn bỏ qua chính xác các bài không đổi giữa các lần chạy.
+    """
     active_client = client or create_client(settings.api_key)
     store = get_or_create_store(
         active_client,
@@ -305,6 +330,7 @@ def sync_articles_to_store(
                 for article, old_docs in tasks
             }
 
+            # Chỉ xóa bản cũ sau khi bản thay thế mới đã upload và index thành công
             for future in as_completed(future_map):
                 old_docs = future_map[future]
                 total_chunks += future.result()
@@ -326,6 +352,7 @@ def sync_articles_to_store(
 
 
 def _parse_article_headers(lines: list[str]) -> dict[str, str]:
+    """Đọc các dòng header metadata ở đầu file Markdown đã scrape."""
     metadata: dict[str, str] = {}
     for line in lines[1:10]:
         for prefix, key in HEADER_PREFIXES.items():
@@ -336,6 +363,7 @@ def _parse_article_headers(lines: list[str]) -> dict[str, str]:
 
 
 def load_articles_from_dir(articles_dir: Path) -> list[ScrapedArticle]:
+    """Tải lại danh sách bài Markdown từ ổ đĩa để chạy upload độc lập."""
     if not articles_dir.exists():
         raise FileNotFoundError(f"Articles directory not found: {articles_dir}")
 
@@ -366,6 +394,7 @@ def load_articles_from_dir(articles_dir: Path) -> list[ScrapedArticle]:
 
 
 def _extract_citations(response: types.GenerateContentResponse) -> list[str]:
+    """Trích xuất danh sách tên tài liệu duy nhất từ grounding metadata của Gemini."""
     if not response.candidates:
         return []
     grounding = response.candidates[0].grounding_metadata
@@ -386,6 +415,7 @@ def ask_assistant(
     store_name: str,
     question: str,
 ) -> tuple[str, list[str]]:
+    """Truy vấn Gemini dựa trên File Search Store kèm system prompt nguyên văn."""
     response = _with_retry(
         lambda: client.models.generate_content(
             model=model,
@@ -407,6 +437,7 @@ def ask_assistant(
 
 
 def main() -> None:
+    """Entrypoint CLI để upload các file Markdown cục bộ lên Gemini File Search Store."""
     settings = Settings.from_env()
     articles = load_articles_from_dir(settings.articles_dir)
     summary = sync_articles_to_store(settings, articles)

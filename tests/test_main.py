@@ -1,3 +1,5 @@
+"""Unit test cho entrypoint đồng bộ hằng ngày main.py."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -13,6 +15,7 @@ def test_run_sync_executes_scrape_and_delta_upload(
     tmp_path: Path,
     capsys,
 ) -> None:
+    """Đảm bảo run_sync gọi đúng bước scrape, upload delta và in số lượng thống kê."""
     sample_article = ScrapedArticle(
         article_id=101,
         title="Sample",

@@ -1,3 +1,5 @@
+"""Công cụ CLI truy vấn trợ lý OptiBot Gemini dựa trên File Search Store."""
+
 from __future__ import annotations
 
 import sys
@@ -7,9 +9,12 @@ from src.vector_store import ask_assistant, create_client, get_or_create_store
 
 
 def main() -> None:
+    """Chạy 1 câu hỏi truy xuất tri thức từ File Search Store đã được index."""
+    # Dùng câu hỏi kiểm tra mặc định nếu không truyền tham số dòng lệnh
     question = " ".join(sys.argv[1:]).strip() or "How do I add a YouTube video?"
     settings = Settings.from_env()
     client = create_client(settings.api_key)
+    # Báo lỗi ngay thay vì tự tạo store rỗng khi người dùng chạy hỏi đáp
     store = get_or_create_store(
         client,
         store_name=settings.file_search_store_name,

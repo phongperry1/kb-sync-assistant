@@ -1,1 +1,1 @@
-"""Knowledge Base Sync Assistant package."""
+"""Package Trợ lý Đồng bộ Kho Tri thức (Knowledge Base Sync Assistant)."""

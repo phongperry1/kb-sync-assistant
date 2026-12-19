@@ -1,3 +1,5 @@
+"""Unit test cho bộ chia chunk, phát hiện thay đổi delta và đọc header metadata."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -9,6 +11,7 @@ from src.vector_store import RemoteDocument, compute_delta, load_articles_from_d
 
 
 def test_chunk_text_respects_max_tokens_and_overlap() -> None:
+    """Kiểm tra biên cắt chunk và số token chồng lấp (overlap)."""
     words = [f"w{i}" for i in range(12)]
     text = " ".join(words)
 
@@ -23,6 +26,7 @@ def test_chunk_text_respects_max_tokens_and_overlap() -> None:
 
 
 def test_count_chunks_matches_chunk_text_across_lengths() -> None:
+    """Kiểm tra công thức đếm O(1) khớp hoàn toàn với chunk_text() qua nhiều độ dài."""
     for total in (0, 1, 5, 6, 11, 12, 53):
         text = " ".join(f"tok{i}" for i in range(total))
         assert count_chunks(text, max_tokens=5, overlap_tokens=2) == len(
@@ -31,6 +35,7 @@ def test_count_chunks_matches_chunk_text_across_lengths() -> None:
 
 
 def test_chunk_text_validates_parameters() -> None:
+    """Kiểm tra báo lỗi ValueError khi max_tokens/overlap_tokens không hợp lệ."""
     with pytest.raises(ValueError):
         chunk_text("hello world", max_tokens=0, overlap_tokens=0)
     with pytest.raises(ValueError):
@@ -38,6 +43,7 @@ def test_chunk_text_validates_parameters() -> None:
 
 
 def test_compute_delta_detects_added_updated_and_skipped() -> None:
+    """Kiểm tra phân loại bài mới, bài cập nhật, bản ghi trùng và bài không đổi."""
     a_new = ScrapedArticle(
         article_id=1,
         title="New Article",
@@ -124,6 +130,7 @@ def test_compute_delta_detects_added_updated_and_skipped() -> None:
 
 
 def test_load_articles_from_dir_parses_headers(tmp_path: Path) -> None:
+    """Kiểm tra đọc đúng header Article ID và Article URL từ file Markdown đã lưu."""
     md_file = tmp_path / "youtube-guide.md"
     md_file.write_text(
         "# How to Use YouTube\n\n"

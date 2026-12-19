@@ -1,3 +1,5 @@
+"""Cấu hình ứng dụng được đọc và kiểm tra hợp lệ từ biến môi trường."""
+
 from __future__ import annotations
 
 import os
@@ -8,6 +10,7 @@ from dotenv import load_dotenv
 
 @dataclass(frozen=True)
 class Settings:
+    """Các tham số cấu hình đã kiểm tra cho scraper, chunking và đồng bộ Gemini."""
 
     api_key: str
     gemini_model: str
@@ -22,6 +25,7 @@ class Settings:
     chunk_overlap_tokens: int
 
     def __post_init__(self) -> None:
+        """Kiểm tra sớm các tham số số để báo lỗi ngay khi cấu hình sai."""
         if self.min_articles <= 0:
             raise ValueError("MIN_ARTICLES must be positive")
         if self.max_articles < self.min_articles:
@@ -33,8 +37,11 @@ class Settings:
 
     @classmethod
     def from_env(cls, env_file: str | Path | None = None) -> "Settings":
+        """Đọc cấu hình từ file `.env` (nếu có) và biến môi trường hệ thống."""
+        # Không ghi đè các biến môi trường đã được truyền vào từ Docker/CI
         load_dotenv(dotenv_path=env_file, override=False)
 
+        # Hỗ trợ biến API_KEY dùng chung cho lệnh `docker run -e API_KEY=...`
         api_key = (os.getenv("API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip()
         zendesk_base_url = os.getenv(
             "ZENDESK_BASE_URL", "https://support.optisigns.com"
